@@ -11,6 +11,8 @@ Claude Code skills for doing more of the work on local models and spending fewer
 - **The reviewer** (Opus, `medium` effort, or `high` on security-critical paths) reads the diff first, then the task, brief and the agent's report, and treats the report's claims as things to check.
 - Blocking findings go back to the local agent for at most 2 fix rounds. After that the skill stops and asks you; Claude never takes over the coding on its own.
 
+- **UI components are Claude's.** For a new component, variant or layout pattern, Claude writes the spec and the component code on your design tokens, and approves one screenshot of all its states. The local agent rolls the component out without touching it, and a Playwright visual test with zero tolerance proves the pixels stayed the same. The design-system context is kept in a short `DESIGN.md` in your repo, if you allow it. See [`references/design.md`](skills/qwen/references/design.md).
+
 The full flow, with the delegation rules, is in [`docs/flow.png`](docs/flow.png).
 
 ### Requirements

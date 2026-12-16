@@ -11,6 +11,11 @@ flowchart TD
     WHO -- "decyzja z rozmowy z userem" --> DECIDE["Claude decyduje,<br/>implementację deleguje"] --> BRIEF
     WHO -- "cała reszta: kod, refaktor,<br/>debug, eksploracja repo" --> BRIEF
     WHO -- "push / deploy / nieodwracalne" --> NEVER(["Nigdy nie delegowane"])
+    WHO -- "nowy komponent / wariant /<br/>wzorzec UI" --> DESIGN["Claude: spec (INTENT, STATES,<br/>BEHAVIOR, USAGE) + PISZE komponent<br/>na tokenach z DESIGN.md"]
+    DESIGN --> GOLDEN["Qwen: podgląd wszystkich stanów<br/>+ test wizualny Playwright"]
+    GOLDEN --> APPROVE{"Claude ogląda zrzut:<br/>zgodny z projektem?"}
+    APPROVE -- "nie" --> DESIGN
+    APPROVE -- "tak: wzorzec (golden)" --> ROLL["Brief rolloutu: Qwen podmienia<br/>wszystkie miejsca, NIE rusza komponentu,<br/>test wizualny = 0 px różnicy"] --> QWEN
 
     BRIEF["Brief: GOAL · CONTEXT · SCOPE<br/>DONE WHEN · CONSTRAINTS · REPORT"] --> QWEN["Qwen (opencode)<br/>czyta repo, pisze, odpala testy"]
     SELF --> TESTS
@@ -40,7 +45,7 @@ flowchart TD
     classDef qwen fill:#dcebdc,stroke:#3f7d3f,color:#183018
     classDef review fill:#e3e0f2,stroke:#5a4fa0,color:#221d45
     classDef stop fill:#f6d6d6,stroke:#a33,color:#4a1010
-    class PLAN,SELF,DECIDE,BRIEF,COMMIT,REPORT,SCAN claude
-    class QWEN,QFIX qwen
+    class PLAN,SELF,DECIDE,BRIEF,COMMIT,REPORT,SCAN,DESIGN claude
+    class QWEN,QFIX,GOLDEN,ROLL qwen
     class REVM,REVH,RFIX,FRESH review
     class STOP1,STOP2,NEVER stop

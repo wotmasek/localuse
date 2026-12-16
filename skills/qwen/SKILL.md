@@ -53,7 +53,8 @@ Only in these cases:
 
 1. Writing the brief would cost about as much as making the change: a few lines in a file already in your context.
 2. The decision depends on context from your conversation with the user that Qwen can't get without a long explanation: product choices, picking between options. Make the decision, then delegate the implementation.
-3. Verifying, integrating and reporting: that is your job.
+3. Designing UI components: new components, variants, states and layout patterns. You write the component code yourself, so the user gets your design pixel for pixel; Qwen builds the screenshot test and rolls the component out. See "UI design" below.
+4. Verifying, integrating and reporting: that is your job.
 
 Everything else goes to Qwen, including feature work, refactors, debugging and **exploration**. If you need to understand how something works in the repo, ask Qwen and request a short answer, instead of opening files.
 
@@ -64,7 +65,12 @@ Everything else goes to Qwen, including feature work, refactors, debugging and *
 | Implementation, refactor, tests, boilerplate | Changed files plus the report format below |
 | Exploration ("how does X work", "where is Y handled") | A concise answer with file:line references, at most ~200 words |
 | Debugging | Root cause and evidence (reproduction steps) in SUMMARY, the fix with a test, report format below |
+| UI: screenshot harness, rollout of a component you wrote, using existing components | Changed files, list of call sites, visual test result, report format below |
 | Push, deploy, irreversible operations | Never delegated; forbidden in every brief |
+
+## UI design
+
+When the task needs a new visual component, a new variant or state of one, or a new layout pattern, read `references/design.md` and follow it. In short: you own the look. You design the component and write its code on the project's design tokens, approve one screenshot of all its states as the standard, and Qwen rolls it out without touching the component, with a visual test proving the pixels didn't change. Using existing components, wiring data and copy changes need none of this and go to Qwen as usual.
 
 ## Splitting the task
 

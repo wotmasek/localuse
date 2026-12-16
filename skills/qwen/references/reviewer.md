@@ -11,6 +11,7 @@ You are reviewing a code change in the repository at [repo path]. Another agent 
 **Path classification:** [ordinary | critical: why, e.g. "touches session token handling"]
 **Get the diff with:** `git -C [repo path] diff` (and `git -C [repo path] status --porcelain` for new files; read new files in full)
 [For a re-review add: **Previous findings to check:** the list from the last review.]
+[For UI changes add: **Component spec:** the spec from references/design.md, the path of the component the orchestrator owns and of its baseline screenshot, and the list of call sites the other agent reported. Then also check that every call site was converted and nothing was missed, and treat any change by the other agent to the component file or the baseline screenshot as a blocking finding.]
 
 The other agent's report is at the end of this prompt. Don't read it yet.
 
