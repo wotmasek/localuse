@@ -1,0 +1,46 @@
+flowchart TD
+    START(["/qwen &lt;zadanie&gt;"]) --> CACHE{"Zapisana konfiguracja?<br/>(~/.config/qwen-skill)"}
+    CACHE -- "nie / --rescan / błąd setupu" --> SCAN["discover.py<br/>CLI · serwery lokalne · opencode · sprzęt<br/>ocena: ≈ Qwen3-Coder + tool calling + kontekst ≥ 32k"]
+    SCAN --> FOUND{"Jest dobry<br/>model lokalny?"}
+    FOUND -- "nie" --> STOP1(["STOP: powiedz czego brakuje<br/>(nie bierz słabszego modelu)"])
+    FOUND -- "tak" --> PLAN
+    CACHE -- "tak" --> PLAN
+
+    PLAN["Claude: plan w ≤ 3 liniach<br/>mało, dużych kawałków<br/>każdy ze sprawdzalnym 'gotowe'"] --> WHO{"Kto robi kawałek?"}
+    WHO -- "brief ≈ koszt zmiany<br/>(kilka linii, plik już w kontekście)" --> SELF["Claude sam"]
+    WHO -- "decyzja z rozmowy z userem" --> DECIDE["Claude decyduje,<br/>implementację deleguje"] --> BRIEF
+    WHO -- "cała reszta: kod, refaktor,<br/>debug, eksploracja repo" --> BRIEF
+    WHO -- "push / deploy / nieodwracalne" --> NEVER(["Nigdy nie delegowane"])
+
+    BRIEF["Brief: GOAL · CONTEXT · SCOPE<br/>DONE WHEN · CONSTRAINTS · REPORT"] --> QWEN["Qwen (opencode)<br/>czyta repo, pisze, odpala testy"]
+    SELF --> TESTS
+    QWEN --> TESTS{"Testy OK?"}
+    TESTS -- "nie" --> FIX
+    TESTS -- "tak" --> DOCS{"Tylko docs/komentarze?"}
+    DOCS -- "tak" --> COMMIT
+    DOCS -- "nie" --> CRIT{"Ścieżka krytyczna?<br/>(ryzyko wycieku danych:<br/>logowanie, krypto, uprawnienia…)"}
+    CRIT -- "nie" --> REVM["Recenzent: Opus, effort medium<br/>najpierw diff, potem zadanie + brief<br/>+ raport Qwena (jako tropy, nie fakty)"]
+    CRIT -- "tak" --> REVH["Recenzent: Opus, effort high"]
+    REVM --> VERDICT
+    REVH --> VERDICT{"Blokujące uwagi?<br/>(critical / high)"}
+    VERDICT -- "nie" --> COMMIT["Commit lokalny (bez push)"]
+    VERDICT -- "tak" --> FIX{"Runda poprawek ≤ 2?"}
+    FIX -- "tak" --> QFIX["Qwen poprawia w tej samej sesji<br/>(dostaje tylko błąd / uwagi)"] --> TESTS
+    FIX -- "nie, po 2 rundach" --> FUND{"Fundamentalnie złe?"}
+    FUND -- "tak (rzadko)" --> RFIX["Recenzent sam poprawia"] --> FRESH["Testy + ŚWIEŻY recenzent"]
+    FRESH -- "pass" --> COMMIT
+    FRESH -- "fail" --> STOP2
+    FUND -- "nie" --> STOP2(["STOP: bez commita<br/>raport do usera, Claude NIE przejmuje kodu"])
+
+    COMMIT --> MORE{"Kolejny kawałek?"}
+    MORE -- "tak" --> WHO
+    MORE -- "nie" --> REPORT(["Raport: co zrobione · kto · ile rund<br/>uwagi medium/low · co otwarte"])
+
+    classDef claude fill:#f4e4d4,stroke:#b5651d,color:#3a2410
+    classDef qwen fill:#dcebdc,stroke:#3f7d3f,color:#183018
+    classDef review fill:#e3e0f2,stroke:#5a4fa0,color:#221d45
+    classDef stop fill:#f6d6d6,stroke:#a33,color:#4a1010
+    class PLAN,SELF,DECIDE,BRIEF,COMMIT,REPORT,SCAN claude
+    class QWEN,QFIX qwen
+    class REVM,REVH,RFIX,FRESH review
+    class STOP1,STOP2,NEVER stop

@@ -1,0 +1,75 @@
+# localuse
+
+Claude Code skills for doing more of the work on local models and spending fewer Claude tokens.
+
+## `/qwen`: delegate coding to a local agent
+
+`/qwen <task>` turns Claude into an orchestrator. A local model running in [opencode](https://opencode.ai) does the reading and writing; Claude plans, writes briefs, checks results and reports. Every code change is reviewed by a separate Claude subagent before it is committed.
+
+- **Claude** splits the task into a few large pieces, writes a self-contained brief for each and verifies the result cheaply (test output, changed files), without reading the codebase itself.
+- **The local agent** explores the repo, writes code and runs tests.
+- **The reviewer** (Opus, `medium` effort, or `high` on security-critical paths) reads the diff first, then the task, brief and the agent's report, and treats the report's claims as things to check.
+- Blocking findings go back to the local agent for at most 2 fix rounds. After that the skill stops and asks you; Claude never takes over the coding on its own.
+
+The full flow, with the delegation rules, is in [`docs/flow.png`](docs/flow.png).
+
+### Requirements
+
+- Claude Code
+- [opencode](https://opencode.ai) on `PATH`
+- a local model server (Ollama, LM Studio, llama.cpp or vLLM) with a model at least close to Qwen3-Coder at agentic coding, with tool calling and a context of at least 32k
+- Python 3 (standard library only)
+- a git repository to work in
+
+### Install
+
+```bash
+git clone https://github.com/wotmasek/localuse.git
+mkdir -p ~/.claude/skills
+ln -s "$(pwd)/localuse/skills/qwen" ~/.claude/skills/qwen
+```
+
+The symlink means a `git pull` updates the skill. Copy the folder instead if you'd rather pin a version.
+
+### Configure the local model in opencode
+
+opencode has to know the local server. For Ollama, put this in `~/.config/opencode/opencode.json` (or `opencode.json` in a project):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "ollama": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Ollama",
+      "options": { "baseURL": "http://localhost:11434/v1" },
+      "models": {
+        "qwen3-coder:30b": { "name": "Qwen3 Coder 30B", "tool_call": true }
+      }
+    }
+  }
+}
+```
+
+**Ollama context:** Ollama serves models with a small context by default, and an agent with a truncated context silently loses most of its task. Start the server with a larger one, for example `OLLAMA_CONTEXT_LENGTH=65536 ollama serve`.
+
+### Use
+
+```
+/qwen add rate limiting to the login endpoint
+/qwen --rescan        # detect the local setup again
+```
+
+On first use the skill runs `scripts/discover.py`. It finds local model servers and the opencode providers that point at them, rates the models against [`references/models.json`](skills/qwen/references/models.json), and saves its choice to `~/.config/qwen-skill/env.json`. Set `QWEN_MODEL=provider/model` to override the choice.
+
+Only providers with a local or LAN address count. opencode also turns on paid cloud providers by itself when it finds their credentials in your environment, and the skill must not pick those.
+
+`references/models.json` decides which models are good enough. It is a starting point, so edit it to match what works on your machine.
+
+### Safety
+
+The local agent runs with opencode's `--auto`, which approves its own commands without asking; otherwise it would stop at the first permission prompt. Before the first delegation the skill asks for a clean git tree, every brief forbids push, deploy and destructive commands, and each finished piece is committed locally so you can roll it back. For a hard block that the model can't ignore, add `deny` rules (for example for `git push`) to the `permission` section of your opencode config.
+
+### Status
+
+Early version. The scripts have been tested against a mock model server, not yet against a real local model.

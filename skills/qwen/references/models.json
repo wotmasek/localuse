@@ -1,0 +1,30 @@
+{
+  "_comment": "Coding-agent capability vs. the bar 'at least close to Qwen3-Coder'. Patterns match model names case-insensitively, as substrings; first match wins, so order matters. 'ok' entries are ranked best-first: discovery prefers the earliest one it finds. A starting point from general knowledge, not from benchmarks run on your machine: edit freely.",
+  "ok": [
+    "qwen4",
+    "qwen3-coder-next",
+    "qwen3-coder",
+    "glm-4.7",
+    "glm-4.6",
+    "glm-4.5",
+    "minimax-m2",
+    "kimi-k2",
+    "deepseek-v3",
+    "gpt-oss-120b",
+    "devstral"
+  ],
+  "below": [
+    "gpt-oss-20b",
+    "qwen2.5-coder",
+    "deepseek-coder",
+    "codellama",
+    "starcoder",
+    "codegemma",
+    "codestral",
+    "phi3",
+    "phi4",
+    "gemma",
+    "llama3",
+    "mistral"
+  ]
+}
