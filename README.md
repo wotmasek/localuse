@@ -62,7 +62,7 @@ opencode has to know the local server. For Ollama, put this in `~/.config/openco
 /qwen --rescan        # detect the local setup again
 ```
 
-On first use the skill runs `scripts/discover.py`. It finds local model servers and the opencode providers that point at them, rates the models against [`references/models.json`](skills/qwen/references/models.json), and saves its choice to `~/.config/qwen-skill/env.json`. Set `QWEN_MODEL=provider/model` to override the choice.
+On first use the skill runs `scripts/discover.py`. It finds local model servers and the opencode providers that point at them (any port, with the provider's API key), rates the models against [`references/models.json`](skills/qwen/references/models.json), and saves its choice to `~/.config/qwen-skill/env.json`. Set `QWEN_MODEL=provider/model` and `QWEN_CONTEXT=<tokens>` to override the detected model and context size. Run logs go to `~/.local/state/qwen-skill/runs/` (the last 100 are kept).
 
 Only providers with a local or LAN address count. opencode also turns on paid cloud providers by itself when it finds their credentials in your environment, and the skill must not pick those.
 
@@ -72,6 +72,14 @@ Only providers with a local or LAN address count. opencode also turns on paid cl
 
 The local agent runs with opencode's `--auto`, which approves its own commands without asking; otherwise it would stop at the first permission prompt. Before the first delegation the skill asks for a clean git tree, every brief forbids push, deploy and destructive commands, and each finished piece is committed locally so you can roll it back. For a hard block that the model can't ignore, add `deny` rules (for example for `git push`) to the `permission` section of your opencode config.
 
+The worker doesn't see your Claude Code skills: `delegate.py` sets `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` for opencode, so the local agent can't load `/qwen` and call itself. Set `QWEN_WORKER_CLAUDE_SKILLS=1` to give it your other skills back; the recursion guard stays on either way.
+
+### Troubleshooting
+
+- **A push with a long pre-push hook fails with exit 141 although the gates are green.** git opens the SSH connection to GitHub before the hook runs, and GitHub drops it while the hook runs. Keep it alive: `GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20 -o ServerAliveCountMax=60" git push …`.
+- **Gates turn red at random while the local model and builds run.** The machine is overloaded: browser tests start flaking. The skill runs at most one local agent session and one heavy gate at a time. Don't start more by hand during a run.
+- **Plugins or hooks that force a minimal output style** (for example a SessionStart hook that switches the session into a terse mode) can conflict with a project's rules and with UI work. Turn them off for projects that forbid them.
+
 ### Status
 
-Early version. The scripts have been tested against a mock model server, not yet against a real local model.
+Early version. Used on one real migration backlog with a local Qwen 35B-A3B model; the fixes from that run are in. The scripts are tested against mock model servers.

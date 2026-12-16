@@ -7,26 +7,37 @@ Usage:
   delegate.py [--session ID] [--dir DIR] [--model PROVIDER/MODEL] [--timeout SEC] [BRIEF ...]
   The brief comes from the arguments, or from stdin when none are given.
   The model comes from --model, else QWEN_MODEL, else the model discover.py saved.
+  The context window comes from QWEN_CONTEXT, else the one discover.py saved.
 """
 import argparse
+import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
-REPORT_LIMIT = 2500
 CACHE = os.path.join(os.path.expanduser("~"), ".config", "qwen-skill", "env.json")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                     "qwen-skill", "runs")
+KEEP_LOGS = 100
+HEAD_LIMIT = 3000   # SUMMARY + TESTS
+NOTES_LIMIT = 4000  # NOTES is never cut below this: it is the part the orchestrator needs most
+CONTEXT_WARN = 0.7
+WORKER_FLAG = "QWEN_SKILL_WORKER"
 
 
-def saved_model():
+def saved_setup():
     try:
         with open(CACHE) as f:
-            return json.load(f).get("chosen_model")
+            env = json.load(f)
     except (OSError, json.JSONDecodeError):
-        return None
+        return None, None
+    model = env.get("chosen_model")
+    ctx = next((m.get("context") for m in env.get("models", []) if m.get("model") == model), None)
+    return model, ctx
 
 
 def git_status(cwd):
@@ -38,11 +49,43 @@ def git_status(cwd):
         return None
 
 
+def cut_middle(text, limit):
+    if len(text) <= limit:
+        return text
+    half = limit // 2
+    return text[:half] + "\n… [cut] …\n" + text[-half:]
+
+
+def shape_report(report, log_path):
+    """Keep NOTES whole; shorten SUMMARY/TESTS from the middle if they run long."""
+    m = re.search(r"^\s*\**NOTES\**\s*:", report, re.MULTILINE)
+    if not m:
+        return cut_middle(report, HEAD_LIMIT + NOTES_LIMIT)
+    head, notes = report[:m.start()].rstrip(), report[m.start():].strip()
+    out = cut_middle(head, HEAD_LIMIT) + "\n" + cut_middle(notes, NOTES_LIMIT)
+    if len(head) > HEAD_LIMIT or len(notes) > NOTES_LIMIT:
+        out += f"\n[report shortened; full text in {log_path}]"
+    return out
+
+
+def prune_logs():
+    logs = sorted(glob.glob(os.path.join(STATE, "*.jsonl")))
+    for old in logs[:-KEEP_LOGS]:
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+
+
 def main():
+    if os.environ.get(WORKER_FLAG):
+        sys.exit("delegate: refusing to run inside a delegated worker (recursion)")
+
+    saved_model, saved_ctx = saved_setup()
     p = argparse.ArgumentParser()
-    p.add_argument("--session", help="continue this opencode session (fix rounds)")
-    p.add_argument("--dir", default=".", help="repository to work in")
-    p.add_argument("--model", default=os.environ.get("QWEN_MODEL") or saved_model())
+    p.add_argument("--session", help="continue this opencode session (fix rounds only)")
+    p.add_argument("--dir", default=".", help="repository or worktree to work in")
+    p.add_argument("--model", default=os.environ.get("QWEN_MODEL") or saved_model)
     p.add_argument("--timeout", type=int, default=3600)
     p.add_argument("brief", nargs="*")
     a = p.parse_args()
@@ -55,13 +98,14 @@ def main():
     opencode = shutil.which("opencode")
     if not opencode:
         sys.exit("delegate: `opencode` not found on PATH")
+    window = int(os.environ.get("QWEN_CONTEXT") or saved_ctx or 0)
 
     workdir = os.path.abspath(a.dir)
     before = git_status(workdir)
 
-    log_dir = os.path.join(tempfile.gettempdir(), "qwen-runs")
-    os.makedirs(log_dir, exist_ok=True)
-    log_path = os.path.join(log_dir, time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}.jsonl")
+    os.makedirs(STATE, exist_ok=True)
+    prune_logs()
+    log_path = os.path.join(STATE, time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}.jsonl")
 
     cmd = [opencode, "run", "--model", a.model, "--dir", workdir, "--format", "json", "--auto"]
     if a.session:
@@ -72,14 +116,18 @@ def main():
     # Without these, opencode tries to reach models.opencode.ai and can hang offline.
     env.setdefault("OPENCODE_DISABLE_MODELS_FETCH", "true")
     env.setdefault("OPENCODE_DISABLE_AUTOUPDATE", "true")
+    # opencode also loads Claude Code skills, this one included; the worker must not see it.
+    # QWEN_WORKER_CLAUDE_SKILLS=1 keeps the user's other Claude skills visible to the worker.
+    if not os.environ.get("QWEN_WORKER_CLAUDE_SKILLS"):
+        env.setdefault("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS", "true")
+    env[WORKER_FLAG] = "1"
 
     status, code = "ok", 0
     with open(log_path, "w") as log:
         try:
             # stdin closed: opencode also reads stdin and would block forever on an open pipe.
             proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                  stderr=log, text=True,
-                                  timeout=a.timeout, env=env, cwd=workdir)
+                                  stderr=log, text=True, timeout=a.timeout, env=env, cwd=workdir)
             stdout, code = proc.stdout, proc.returncode
             if code != 0:
                 status = "failed"
@@ -88,8 +136,8 @@ def main():
             status, code = "timeout", -1
         log.write(stdout)
 
-    session, texts, tools, errors = a.session, [], 0, []
-    tok_in = tok_out = 0
+    session, step_text, report_text, tools, errors = a.session, [], "", 0, []
+    tok_in = tok_out = last_ctx = 0
     for line in stdout.splitlines():
         try:
             ev = json.loads(line)
@@ -99,29 +147,47 @@ def main():
         part = ev.get("part") or {}
         kind = ev.get("type")
         if kind == "step_start":
-            texts = []  # keep only the final step's text: that is the report
+            step_text = []
         elif kind == "text" and part.get("text"):
-            texts.append(part["text"])
+            step_text.append(part["text"])
+            # The report is the last step that said something; a later empty step must not erase it.
+            report_text = "\n".join(step_text)
         elif kind == "tool_use":
             tools += 1
         elif kind == "step_finish":
             t = part.get("tokens") or {}
+            cache = t.get("cache") or {}
             tok_in += t.get("input", 0)
             tok_out += t.get("output", 0)
+            last_ctx = t.get("input", 0) + cache.get("read", 0) + cache.get("write", 0) + t.get("output", 0)
         elif kind == "error":
             errors.append(json.dumps(ev.get("error") or ev)[:500])
 
-    if errors and status == "ok":
+    warnings = []
+    overflow = any(re.search(r"overflow|context.{0,20}(length|window|exceed)|too many tokens", e, re.I)
+                   for e in errors)
+    if overflow and report_text and status != "timeout":
+        # The work and the report were done before the context ran out: the result is usable.
+        status = "ok"
+        warnings.append("context overflow after the report: work finished, but start the next "
+                        "piece in a fresh session")
+    elif errors and status == "ok":
         status = "failed"
 
+    if window and last_ctx:
+        share = last_ctx / window
+        if share >= CONTEXT_WARN:
+            warnings.append(f"session context at {share:.0%} of {window}: use a fresh session "
+                            "for anything beyond a short fix round")
+
     after = git_status(workdir)
-    report = "\n".join(texts).strip() or "(no text in final step)"
-    if len(report) > REPORT_LIMIT:
-        report = report[:REPORT_LIMIT] + f"\n… [truncated, full log: {log_path}]"
+    report = shape_report(report_text.strip(), log_path) if report_text.strip() \
+        else "(no report text)"
 
     print(f"status: {status} (exit {code})")
     print(f"session: {session or 'unknown'}")
-    print(f"qwen_tokens: in={tok_in} out={tok_out}, tool_calls={tools}")
+    ctx_note = f", context={last_ctx}" + (f"/{window}" if window else "")
+    print(f"qwen_tokens: in={tok_in} out={tok_out}{ctx_note}, tool_calls={tools}")
     print(f"log: {log_path}")
     if after is None:
         print("changed_files: (not a git repository)")
@@ -130,6 +196,8 @@ def main():
         print("changed_files:" + ("" if changed else " none"))
         for l in changed:
             print("  " + l)
+    for w in warnings:
+        print("warning: " + w)
     for e in errors:
         print("error: " + e)
     print("qwen_report:")

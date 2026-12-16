@@ -28,7 +28,7 @@ flowchart TD
     CRIT -- "tak" --> REVH["Recenzent: Opus, effort high"]
     REVM --> VERDICT
     REVH --> VERDICT{"Blokujące uwagi?<br/>(critical / high)"}
-    VERDICT -- "nie" --> COMMIT["Commit lokalny (bez push)"]
+    VERDICT -- "nie" --> COMMIT["Commit na gałęzi kawałka<br/>→ długie bramki (Claude, w tle)<br/>→ merge dopiero na zielono"]
     VERDICT -- "tak" --> FIX{"Runda poprawek ≤ 2?"}
     FIX -- "tak" --> QFIX["Qwen poprawia w tej samej sesji<br/>(dostaje tylko błąd / uwagi)"] --> TESTS
     FIX -- "nie, po 2 rundach" --> FUND{"Fundamentalnie złe?"}
@@ -37,7 +37,7 @@ flowchart TD
     FRESH -- "fail" --> STOP2
     FUND -- "nie" --> STOP2(["STOP: bez commita<br/>raport do usera, Claude NIE przejmuje kodu"])
 
-    COMMIT --> MORE{"Kolejny kawałek?"}
+    COMMIT --> MORE{"Kolejny kawałek?<br/>(nowa sesja + własny worktree;<br/>może ruszyć w trakcie bramek)"}
     MORE -- "tak" --> WHO
     MORE -- "nie" --> REPORT(["Raport: co zrobione · kto · ile rund<br/>uwagi medium/low · co otwarte"])
 
