@@ -104,7 +104,7 @@ Long gates leave Qwen idle if pieces run strictly one after another. Overlap the
 2. Piece N moves to its long gates, which you run in the background. Meanwhile Qwen starts piece N+1 in its own worktree. If N+1 builds on N, branch it from N's branch.
 3. Merge N into the target branch only when its gates are green and its review passed. If N needs fixes, fix them on N's branch, then rebase N+1.
 
-The machine is shared by the local model, builds and browsers, and overloading it makes gates fail for no reason: browser tests start flaking. So run at most **one Qwen session and one heavy gate at a time**, and start nothing heavy while a push runs a pre-push hook.
+Run several Qwen sessions in parallel, one worktree each. `delegate.py` takes one of the model server's parallel slots before it starts and queues while all are busy (the count comes from discovery, `QWEN_PARALLEL` overrides it, default 2), so you can start pieces freely. What overloads the machine is heavy gates, not the agents: e2e suites, the full CI check, browser test suites, whole-workspace builds and synthetic load make browser tests flake when two run at once. Run every heavy gate, yours and Qwen's, through `python3 <skill-dir>/scripts/heavy.py -- <command>`: it lets one run at a time machine-wide and queues the rest. A `git push` whose pre-push hook runs a heavy gate goes through it too.
 
 ## Writing the brief
 
@@ -122,6 +122,8 @@ CONSTRAINTS:
   - <copy the repo's hard rules here: data and security invariants, forbidden paths, file locations>
   - no git push, no commits, no git stash, no git config changes, no deploy, no destructive commands
   - test and debug code must not weaken a safety check outside tests (no env switch that disables a constraint)
+  - run e2e, the full CI check, browser test suites, whole-workspace builds and any load generation only through `"$QWEN_HEAVY" -- <command>`
+  - test fixtures use only values the production writer can produce; name that writer
   - don't change public APIs unless required
 REPORT: in English, exactly this, nothing longer:
   SUMMARY: what you changed and why, at most 5 sentences
@@ -143,7 +145,7 @@ python3 <skill-dir>/scripts/delegate.py --dir <repo or worktree> <<'BRIEF'
 BRIEF
 ```
 
-`<skill-dir>` is this skill's base directory. The script prints a summary: `status`, `session`, token use with the session's context fill, `changed_files`, warnings, and Qwen's final report. NOTES is never cut. The full event log is in `~/.local/state/qwen-skill/runs/`; open it only when the summary doesn't explain something.
+`<skill-dir>` is this skill's base directory. The script prints a summary: `status`, `session`, its slot (and how long it queued), token use with the session's context fill, `changed_files`, warnings, and Qwen's final report. NOTES is never cut. The full event log is in `~/.local/state/qwen-skill/runs/`, starting with the brief, so a failed run can be retried from it; open it only when the summary doesn't explain something. If the model server is down, the script stops at once with `model server not reachable`: start the server, then retry. The worker's scratch files go to its own `TMPDIR` under `~/.local/state`, never the system `/tmp`.
 
 - **Run it in the background** (`run_in_background: true`) and wait for the completion notification: local runs take longer than the Bash tool's 10-minute limit.
 - **A new piece always starts a new session.** One session carried through exploration, a piece, five fix rounds and a design reached 230k of 262k tokens and died. Use `--session <id>` only for fix rounds of the same piece.
@@ -156,7 +158,7 @@ The worker doesn't see your Claude Code skills (the script turns them off for op
 ## Verifying (cheap first)
 
 1. **Always:** read the summary, check `changed_files` against the brief's scope, and run the quick checks yourself, reading only the tail of the output.
-2. **Long gates** (full CI check, e2e): run them yourself in the background, one at a time, and read the tail.
+2. **Long gates** (full CI check, e2e): run them yourself in the background through `heavy.py`, and read the tail.
 3. If something fails, send the failure to Qwen (fix rounds below) instead of investigating yourself.
 4. Read code yourself only when a failure is unclear after Qwen's attempts.
 

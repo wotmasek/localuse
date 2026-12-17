@@ -26,7 +26,8 @@ What to look for, in order:
 2. **Correctness:** does it do what the goal says? Edge cases, error handling, race conditions, data loss.
 3. **Breakage:** public API changes, removed behaviour, migrations that can't be undone.
 4. **Tests that prove nothing:** for each test the change adds or relies on, ask whether it would fail without the change. Usually the code tells you. If you need to run it, do it in a temporary worktree of your own (`git worktree add`, apply the change there without the lines under test, run the test, remove the worktree), never in the tree under review. A test that passes either way is a finding, and so is a claim like "the scope is proven" that rests on such a test.
-5. **Escape hatches in test and tooling code:** environment variables, flags or helpers that switch off a constraint, validation or check, and that would also work outside tests (on a real or production database, for example). Treat them as security findings.
+5. **Fixtures that can't happen:** test data the production writer could never store (another vocabulary, unit or shape) lets mapping bugs pass every test. Check fixtures against the writer.
+6. **Escape hatches in test and tooling code:** environment variables, flags or helpers that switch off a constraint, validation or check, and that would also work outside tests (on a real or production database, for example). Treat them as security findings.
 
 Ignore style and naming unless it hides a bug: that's not what this review is for.
 

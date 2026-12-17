@@ -77,7 +77,7 @@ The worker doesn't see your Claude Code skills: `delegate.py` sets `OPENCODE_DIS
 ### Troubleshooting
 
 - **A push with a long pre-push hook fails with exit 141 although the gates are green.** git opens the SSH connection to GitHub before the hook runs, and GitHub drops it while the hook runs. Keep it alive: `GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20 -o ServerAliveCountMax=60" git push …`.
-- **Gates turn red at random while the local model and builds run.** The machine is overloaded: browser tests start flaking. The skill runs at most one local agent session and one heavy gate at a time. Don't start more by hand during a run.
+- **Gates turn red at random while the local model and builds run.** Two heavy gates at once overload the machine and browser tests start flaking. Several local agent sessions can run in parallel (one per server slot, the rest queue), but every heavy gate runs through `scripts/heavy.py`, one at a time machine-wide. Don't start heavy commands by hand outside it during a run.
 - **Plugins or hooks that force a minimal output style** (for example a SessionStart hook that switches the session into a terse mode) can conflict with a project's rules and with UI work. Turn them off for projects that forbid them.
 
 ### Status

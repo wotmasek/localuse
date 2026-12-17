@@ -94,9 +94,18 @@ def find_context(obj):
 
 
 def resolve_secret(value):
-    """opencode config values can be '{env:NAME}' references."""
+    """opencode config values can be '{env:NAME}' or '{file:PATH}' references."""
     m = re.fullmatch(r"\{env:([A-Za-z_][A-Za-z0-9_]*)\}", value or "")
-    return os.environ.get(m.group(1)) if m else value
+    if m:
+        return os.environ.get(m.group(1))
+    m = re.fullmatch(r"\{file:(.+)\}", value or "")
+    if m:
+        try:
+            with open(os.path.expanduser(m.group(1).strip())) as f:
+                return f.read().strip()
+        except OSError:
+            return None
+    return value
 
 
 def rate(name, table):
@@ -213,6 +222,18 @@ def probe_provider(prov):
     return served
 
 
+def server_slots(prov):
+    """How many requests the provider's server runs in parallel, when it says so; else None.
+    Basalt: /metrics engine.batch_slots; llama.cpp: /props total_slots."""
+    root = re.sub(r"/v1/?$", "", prov["url"])
+    m = http_json(root + "/metrics", api_key=prov["api_key"]) or {}
+    n = (m.get("engine") or {}).get("batch_slots") if isinstance(m, dict) else None
+    if not n:
+        props = http_json(root + "/props", api_key=prov["api_key"]) or {}
+        n = props.get("total_slots") if isinstance(props, dict) else None
+    return int(n) if isinstance(n, (int, float)) and n >= 1 else None
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--dir", default=".")
@@ -245,6 +266,7 @@ def main():
     for pid, prov in providers.items():
         # The provider's own endpoint is the truth: it may run on any port and need a key.
         own = probe_provider(prov) or {}
+        slots = server_slots(prov) if own else None
         host = urllib.parse.urlparse(prov["url"]).netloc
         for name, toolcall in prov["models"].items():
             tier, rank = rate(name, table)
@@ -254,7 +276,8 @@ def main():
                          "server": (f"{pid} @ {host}" if name in own else s.get("server")),
                          "tools": s["tools"] if s.get("tools") is not None else toolcall,
                          "context": own.get(name) or s.get("context"),
-                         "in_opencode": True, "reachable": reachable})
+                         "in_opencode": True, "reachable": reachable,
+                         "endpoint": prov["url"], "parallel": slots})
     in_oc = {name for prov in providers.values() for name in prov["models"]}
     for name, s in served.items():
         if name not in in_oc:
